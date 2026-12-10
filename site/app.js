@@ -114,9 +114,7 @@
       btn.addEventListener('click', () => open(i));
       // Wall label: newest photo carries the highest number.
       const label = el('figcaption', 'label');
-      const meta = el('span', 'meta');
-      meta.append(el('span', null, fmtDate(p.taken)), heartButton(p.id));
-      label.append(el('b', null, `No. ${total - i}`), meta);
+      label.append(el('b', 'no', `No. ${total - i}`), el('span', 'date', fmtDate(p.taken)), heartButton(p.id));
       fig.append(btn, label);
       fig.dataset.id = p.id;
       if (seen) seen.observe(fig); else loadCount(p.id);
