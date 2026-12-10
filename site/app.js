@@ -13,9 +13,11 @@
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
 
-  // Likes: a heart per photo. Counts are kept by a free public counter service
-  // (abacus.jasoncameron.dev, no account needed); each visitor's own hearts are
-  // remembered in their browser so one person can like a photo once.
+  // Likes: a heart per photo. Totals are kept by a free public counter service
+  // (abacus.jasoncameron.dev, no account needed). It can only count up, so each
+  // photo has two counters: likes (key = photo id) and unlikes (key = "u-" + id);
+  // the total shown is likes minus unlikes. Each visitor's own hearts are
+  // remembered in their browser, so tapping again takes their like back.
   const LIKE_API = 'https://abacus.jasoncameron.dev';
   const LIKE_NS = 'steffi-ee-perspectives';
   const STORE = 'perspectives-liked';
@@ -27,11 +29,12 @@
   const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.3-9.1C1.5 8.3 3.4 4.8 6.9 4.5c2.1-.2 3.9.9 5.1 2.7 1.2-1.8 3-2.9 5.1-2.7 3.5.3 5.4 3.8 4.2 6.9-1.8 4.5-9.3 9.1-9.3 9.1z"/></svg>';
 
   function paintHeart(btn, id) {
-    const on = liked.has(id);
+    const mine = liked.has(id);
     const n = counts.get(id);
-    btn.classList.toggle('on', on);
-    btn.setAttribute('aria-pressed', on);
-    btn.setAttribute('aria-label', on ? 'Liked' : 'Like this photograph');
+    // Red whenever anyone has liked the photo; the number says how many.
+    btn.classList.toggle('on', mine || n > 0);
+    btn.setAttribute('aria-pressed', mine);
+    btn.setAttribute('aria-label', mine ? 'Remove your like' : 'Like this photograph');
     btn.querySelector('.count').textContent = n > 0 ? n : '';
   }
   const paintAll = id => (hearts.get(id) || []).forEach(b => paintHeart(b, id));
@@ -41,35 +44,45 @@
     btn.type = 'button';
     btn.innerHTML = HEART;
     btn.append(el('span', 'count'));
-    btn.addEventListener('click', e => { e.stopPropagation(); like(id, btn); });
+    btn.addEventListener('click', e => { e.stopPropagation(); toggleLike(id, btn); });
     if (!hearts.has(id)) hearts.set(id, new Set());
     hearts.get(id).add(btn);
     paintHeart(btn, id);
     return btn;
   }
 
+  const readCounter = async key => {
+    const r = await fetch(`${LIKE_API}/get/${LIKE_NS}/${key}`);
+    if (r.status === 404) return 0;
+    if (!r.ok) throw new Error(r.status);
+    return Number((await r.json()).value) || 0;
+  };
+  const hitCounter = key => fetch(`${LIKE_API}/hit/${LIKE_NS}/${key}`).catch(() => {});
+
   async function loadCount(id) {
     if (counts.has(id)) return;
     counts.set(id, undefined);
     try {
-      const r = await fetch(`${LIKE_API}/get/${LIKE_NS}/${id}`);
-      counts.set(id, r.status === 404 ? 0 : r.ok ? Number((await r.json()).value) || 0 : undefined);
-    } catch { counts.set(id, undefined); }
+      const [up, down] = await Promise.all([readCounter(id), readCounter(`u-${id}`)]);
+      counts.set(id, Math.max(0, up - down));
+    } catch { counts.delete(id); }
     paintAll(id);
   }
 
-  async function like(id, btn) {
+  function toggleLike(id, btn) {
     btn.classList.remove('pop'); void btn.offsetWidth; btn.classList.add('pop');
-    if (liked.has(id)) return;
-    liked.add(id);
+    const n = counts.get(id);
+    if (liked.has(id)) {
+      liked.delete(id);
+      if (typeof n === 'number') counts.set(id, Math.max(0, n - 1));
+      hitCounter(`u-${id}`);
+    } else {
+      liked.add(id);
+      if (typeof n === 'number') counts.set(id, n + 1);
+      hitCounter(id);
+    }
     saveLiked();
-    const before = counts.get(id);
-    if (typeof before === 'number') counts.set(id, before + 1);
     paintAll(id);
-    try {
-      const r = await fetch(`${LIKE_API}/hit/${LIKE_NS}/${id}`);
-      if (r.ok) { counts.set(id, Number((await r.json()).value) || counts.get(id)); paintAll(id); }
-    } catch {}
   }
 
   const seen = 'IntersectionObserver' in window
