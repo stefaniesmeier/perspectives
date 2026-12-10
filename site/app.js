@@ -96,6 +96,7 @@
   let lbHeart = null;
 
   function render() {
+    hearts.clear();
     const total = photos.length;
     const works = photos.map((p, i) => {
       const fig = el('figure', 'work');
@@ -121,7 +122,6 @@
       if (seen) seen.observe(fig); else loadCount(p.id);
       return fig;
     });
-    hearts.clear();
     gallery.replaceChildren(...works);
     gallery.removeAttribute('aria-busy');
     empty.hidden = total > 0;
