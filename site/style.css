@@ -98,7 +98,7 @@ body {
     grid-template-areas: "no heart" "date date";
     row-gap: 0;
   }
-  .label .date { text-align: left; margin-top: -6px; }
+  .label .date { text-align: left; margin-top: 2px; }
 }
 
 /* Heart: outline until liked, then filled red. Large invisible tap area. */
