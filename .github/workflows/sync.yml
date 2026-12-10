@@ -47,6 +47,10 @@ jobs:
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
 
+      # Give the page's own files a version tag so browsers fetch fresh copies after each change.
+      - name: Add version tags to style.css and app.js
+        run: sed -i "s/style.css\"/style.css?v=${GITHUB_SHA::7}\"/; s/app.js\"/app.js?v=${GITHUB_SHA::7}\"/" site/index.html
+
       - uses: actions/configure-pages@v5
         if: steps.save.outputs.changed == 'true' || github.event_name != 'schedule'
       - uses: actions/upload-pages-artifact@v3
