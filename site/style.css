@@ -89,6 +89,26 @@ body {
 }
 .label b { font-weight: 400; color: var(--ink); }
 
+.label .meta { display: inline-flex; align-items: center; gap: 10px; }
+
+/* Heart: outline until tapped, then filled. Large invisible tap area. */
+.heart {
+  display: inline-flex; align-items: center; gap: 4px;
+  min-width: 44px; min-height: 44px; justify-content: flex-end;
+  margin: -14px -12px -14px -8px; padding: 0 12px 0 8px;
+  border: 0; background: none; color: var(--mute);
+  font: 13px/1 var(--serif); font-variant-numeric: tabular-nums;
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.heart svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; transition: transform .2s ease; }
+.heart:hover { color: var(--ink); }
+.heart.on { color: #c8323f; }
+.heart.on svg { fill: currentColor; }
+.heart.pop svg { animation: pop .35s ease; }
+@keyframes pop { 50% { transform: scale(1.35); } }
+.heart:focus-visible { outline: 1px solid var(--ink); outline-offset: -6px; border-radius: 4px; }
+.lb-info .heart { margin-left: 2px; vertical-align: middle; font-size: 14px; }
+
 .empty { text-align: center; color: var(--mute); padding: 10vh var(--edge); font-family: var(--serif); font-style: italic; }
 
 .foot {
@@ -145,6 +165,6 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tile img, .lb { transition: none; animation: none; }
+  .tile img, .lb, .heart svg { transition: none; animation: none; }
   .tile:hover img.in { transform: none; }
 }

@@ -12,8 +12,75 @@
   const fmtDate = ms => (ms ? dateFmt.format(new Date(ms)) : '');
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
+
+  // Likes: a heart per photo. Counts are kept by a free public counter service
+  // (abacus.jasoncameron.dev, no account needed); each visitor's own hearts are
+  // remembered in their browser so one person can like a photo once.
+  const LIKE_API = 'https://abacus.jasoncameron.dev';
+  const LIKE_NS = 'steffi-ee-perspectives';
+  const STORE = 'perspectives-liked';
+  let liked;
+  try { liked = new Set(JSON.parse(localStorage.getItem(STORE) || '[]')); } catch { liked = new Set(); }
+  const saveLiked = () => { try { localStorage.setItem(STORE, JSON.stringify([...liked])); } catch {} };
+  const counts = new Map();
+  const hearts = new Map();
+  const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.3-9.1C1.5 8.3 3.4 4.8 6.9 4.5c2.1-.2 3.9.9 5.1 2.7 1.2-1.8 3-2.9 5.1-2.7 3.5.3 5.4 3.8 4.2 6.9-1.8 4.5-9.3 9.1-9.3 9.1z"/></svg>';
+
+  function paintHeart(btn, id) {
+    const on = liked.has(id);
+    const n = counts.get(id);
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-pressed', on);
+    btn.setAttribute('aria-label', on ? 'Liked' : 'Like this photograph');
+    btn.querySelector('.count').textContent = n > 0 ? n : '';
+  }
+  const paintAll = id => (hearts.get(id) || []).forEach(b => paintHeart(b, id));
+
+  function heartButton(id) {
+    const btn = el('button', 'heart');
+    btn.type = 'button';
+    btn.innerHTML = HEART;
+    btn.append(el('span', 'count'));
+    btn.addEventListener('click', e => { e.stopPropagation(); like(id, btn); });
+    if (!hearts.has(id)) hearts.set(id, new Set());
+    hearts.get(id).add(btn);
+    paintHeart(btn, id);
+    return btn;
+  }
+
+  async function loadCount(id) {
+    if (counts.has(id)) return;
+    counts.set(id, undefined);
+    try {
+      const r = await fetch(`${LIKE_API}/get/${LIKE_NS}/${id}`);
+      counts.set(id, r.status === 404 ? 0 : r.ok ? Number((await r.json()).value) || 0 : undefined);
+    } catch { counts.set(id, undefined); }
+    paintAll(id);
+  }
+
+  async function like(id, btn) {
+    btn.classList.remove('pop'); void btn.offsetWidth; btn.classList.add('pop');
+    if (liked.has(id)) return;
+    liked.add(id);
+    saveLiked();
+    const before = counts.get(id);
+    if (typeof before === 'number') counts.set(id, before + 1);
+    paintAll(id);
+    try {
+      const r = await fetch(`${LIKE_API}/hit/${LIKE_NS}/${id}`);
+      if (r.ok) { counts.set(id, Number((await r.json()).value) || counts.get(id)); paintAll(id); }
+    } catch {}
+  }
+
+  const seen = 'IntersectionObserver' in window
+    ? new IntersectionObserver(entries => entries.forEach(en => {
+        if (en.isIntersecting) { seen.unobserve(en.target); loadCount(en.target.dataset.id); }
+      }), { rootMargin: '300px' })
+    : null;
+
   let photos = [];
   let current = -1;
+  let lbHeart = null;
 
   function render() {
     const total = photos.length;
@@ -33,10 +100,15 @@
       btn.addEventListener('click', () => open(i));
       // Wall label: newest photo carries the highest number.
       const label = el('figcaption', 'label');
-      label.append(el('b', null, `No. ${total - i}`), el('span', null, fmtDate(p.taken)));
+      const meta = el('span', 'meta');
+      meta.append(el('span', null, fmtDate(p.taken)), heartButton(p.id));
+      label.append(el('b', null, `No. ${total - i}`), meta);
       fig.append(btn, label);
+      fig.dataset.id = p.id;
+      if (seen) seen.observe(fig); else loadCount(p.id);
       return fig;
     });
+    hearts.clear();
     gallery.replaceChildren(...works);
     gallery.removeAttribute('aria-busy');
     empty.hidden = total > 0;
@@ -49,6 +121,10 @@
     const parts = [fmtDate(p.taken)].filter(Boolean);
     lbInfo.replaceChildren(el('b', null, `No. ${photos.length - current}`));
     parts.forEach(t => { lbInfo.append(' · '); lbInfo.append(el('span', null, t)); });
+    if (lbHeart) hearts.get(lbHeart.id)?.delete(lbHeart.btn);
+    lbHeart = { id: p.id, btn: heartButton(p.id) };
+    lbInfo.append(lbHeart.btn);
+    loadCount(p.id);
     // Warm the neighbours so arrows feel instant.
     [current + 1, current - 1].forEach(j => { const n = photos[(j + photos.length) % photos.length]; new Image().src = url(n, 'lg'); });
   }
