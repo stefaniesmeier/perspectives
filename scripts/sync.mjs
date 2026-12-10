@@ -51,13 +51,13 @@ export function parseAlbum(html) {
 }
 
 async function download(url, file) {
-  const res = await fetch(url, { headers: { 'User-Agent': UA } });
+  const res = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(120000) });
   if (!res.ok) throw new Error(`Download failed ${res.status} for ${file}`);
   await writeFile(file, Buffer.from(await res.arrayBuffer()));
 }
 
 async function main() {
-  const res = await fetch(ALBUM_URL, { headers: { 'User-Agent': UA, 'Accept-Language': 'en' }, redirect: 'follow' });
+  const res = await fetch(ALBUM_URL, { headers: { 'User-Agent': UA, 'Accept-Language': 'en' }, redirect: 'follow', signal: AbortSignal.timeout(60000) });
   if (!res.ok) throw new Error(`Album page answered ${res.status}`);
   const { title, items, more } = parseAlbum(await res.text());
   console.log(`Album "${title}": ${items.length} photos`);
