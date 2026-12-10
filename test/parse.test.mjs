@@ -1,0 +1,10 @@
+import { readFile } from 'node:fs/promises';
+import assert from 'node:assert';
+import { parseAlbum } from '../scripts/sync.mjs';
+const html = await readFile(new URL('./album-sample.html', import.meta.url), 'utf8');
+const r = parseAlbum(html);
+assert.equal(r.title, 'Perspective');
+assert.equal(r.items.length, 2);
+assert.deepEqual(r.items[1], { id: 'AF1QipNT-lmgSVxPd06DhSpMpWqkjyZAvzphysploNEA', src: 'https://lh3.googleusercontent.com/pw/AP1GczMAoZAwm_b', w: 4032, h: 3023, taken: 1796481405536, bytes: 527378 });
+assert.equal(r.more, false);
+console.log('ok');

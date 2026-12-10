@@ -1,0 +1,150 @@
+/* Perspectives
+   VOICE  quiet, like walking into a small photo gallery.
+   IDEA   a white gallery wall: prints hung in an even row with air around them,
+          each with a small wall label underneath.
+   TYPE   a classic serif for the title and labels, set small and calm.
+   LAYOUT Instagram 4:5 crops, three across, generous spacing; full screen shows
+          the whole uncropped photo with its number and date. */
+
+:root {
+  color-scheme: light;
+  --bg: #ffffff;
+  --ink: #1a1a1a;
+  --mute: #8c8c8c;
+  --line: #e6e6e6;
+  --gap-x: clamp(12px, 3vw, 44px);
+  --gap-y: clamp(24px, 4.5vw, 64px);
+  --edge: clamp(16px, 6vw, 96px);
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+* { box-sizing: border-box; min-width: 0; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 16px/1.5 var(--sans);
+  overflow-x: clip;
+}
+
+.top {
+  padding: clamp(56px, 11vw, 140px) var(--edge) clamp(40px, 7vw, 96px);
+  text-align: center;
+}
+.top h1 {
+  margin: 0;
+  font: 400 clamp(36px, 5.5vw, 56px)/1.05 var(--serif);
+  letter-spacing: 0.01em;
+}
+
+/* The wall: three prints across, same size, like a hung series. */
+.gallery {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: var(--gap-x);
+  row-gap: var(--gap-y);
+  padding: 0 var(--edge);
+  max-width: 1320px;
+  margin: 0 auto;
+}
+@media (max-width: 480px) {
+  .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.work { margin: 0; }
+.tile {
+  display: block;
+  aspect-ratio: 4 / 5;
+  padding: 0;
+  border: 0;
+  background: #f3f3f3;
+  cursor: zoom-in;
+  width: 100%;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .06), 0 10px 28px -14px rgba(0, 0, 0, .22);
+}
+.tile img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity .7s ease, transform 1s ease;
+}
+.tile img.in { opacity: 1; }
+.tile:hover img.in { transform: scale(1.02); }
+.tile:focus-visible { outline: 1px solid var(--ink); outline-offset: 6px; }
+
+/* Wall label under each print. */
+.label {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+  font: 13px/1.3 var(--serif);
+  color: var(--mute);
+  white-space: nowrap;
+}
+.label b { font-weight: 400; color: var(--ink); }
+
+.empty { text-align: center; color: var(--mute); padding: 10vh var(--edge); font-family: var(--serif); font-style: italic; }
+
+.foot {
+  margin: clamp(64px, 10vw, 140px) var(--edge) 0;
+  padding: 28px 0 36px;
+  border-top: 1px solid var(--line);
+  text-align: center;
+  color: var(--mute);
+  font: 13px/1.4 var(--serif);
+}
+
+/* Full screen: white room, the whole photo uncropped, its label beneath. */
+.lb {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  background: #fff;
+  color: var(--ink);
+  touch-action: pan-y;
+  animation: fade .25s ease;
+}
+.lb[hidden] { display: none; }
+@keyframes fade { from { opacity: 0; } }
+.lb-stage {
+  margin: 0;
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  justify-items: center;
+  gap: 18px;
+  padding: clamp(20px, 6vh, 64px) clamp(8px, 8vw, 110px) 22px;
+}
+.lb-stage img { width: auto; height: auto; max-width: 100%; max-height: 100%; align-self: center; object-fit: contain; display: block; user-select: none; box-shadow: 0 14px 40px -18px rgba(0, 0, 0, .35); }
+.lb-info { margin: 0; font: 14px/1.4 var(--serif); color: var(--mute); text-align: center; font-variant-numeric: tabular-nums; }
+.lb-info b { font-weight: 400; color: var(--ink); }
+.lb-info span { white-space: nowrap; }
+.lb-btn {
+  position: absolute;
+  width: 48px; height: 48px;
+  display: grid; place-items: center;
+  background: transparent; border: 0; border-radius: 50%;
+  color: inherit; cursor: pointer;
+  opacity: .55;
+}
+.lb-btn:hover, .lb-btn:focus-visible { opacity: 1; background: rgba(0, 0, 0, .04); }
+.lb-btn:focus-visible { outline: 1px solid var(--ink); }
+.lb-btn svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
+.lb-close { top: 12px; right: 12px; }
+.lb-prev { left: 8px; top: 50%; translate: 0 -50%; }
+.lb-next { right: 8px; top: 50%; translate: 0 -50%; }
+@media (max-width: 600px) {
+  .lb-prev, .lb-next { top: auto; bottom: 6px; translate: none; }
+  .lb-stage { padding-bottom: 64px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tile img, .lb { transition: none; animation: none; }
+  .tile:hover img.in { transform: none; }
+}
