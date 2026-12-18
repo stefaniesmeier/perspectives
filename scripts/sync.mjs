@@ -1,22 +1,23 @@
 // Syncs the public Google Photos shared album into site/photos.
 // Runs on a schedule in GitHub Actions (see .github/workflows/sync.yml).
-// No dependencies: needs Node 20 or newer.
+// Needs Node 20 or newer and the image library sharp (npm ci installs it).
 //
 // Why scraping: since March 2025 the Google Photos Library API can only read
 // albums an app created itself, so a shared album you made in the Photos app
 // can't be read through the API. The public share page, however, embeds the
 // list of photos as data, which is what this script reads.
 
-import { readFile, writeFile, mkdir, readdir, unlink } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, readdir, unlink, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
+import sharp from 'sharp';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ALBUM_URL = process.env.ALBUM_URL || 'https://photos.app.goo.gl/9RvLLVCeMYSLc5acA';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SITE = join(ROOT, 'site');
-const LARGE = join(SITE, 'photos');
-const SMALL = join(SITE, 'photos', 'sm');
+const IMG = join(SITE, 'img');
+const LEGACY = join(SITE, 'photos'); // JPEGs from before the switch to WebP; converted, then removed
 const MANIFEST = join(SITE, 'photos.json');
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 
@@ -50,10 +51,40 @@ export function parseAlbum(html) {
   return { title: data[3]?.[1] || '', items, more: Boolean(data[2]) };
 }
 
-async function download(url, file) {
+// The sizes the site uses, all WebP (about a quarter of a JPEG's size at the same look):
+// two grid thumbnails already cropped to the grid's 4:5 frame (the browser picks one for
+// the screen) and one large version for full screen.
+export const SIZES = [
+  { suffix: 's', w: 480, h: 600, crop: true, quality: 75 },
+  { suffix: 'm', w: 800, h: 1000, crop: true, quality: 75 },
+  { suffix: 'l', w: 2000, h: 2000, crop: false, quality: 82 },
+];
+export const imageFiles = id => SIZES.map(s => `${id}-${s.suffix}.webp`);
+
+export async function makeImages(source, id, dir = IMG) {
+  for (const s of SIZES) {
+    const img = sharp(source).rotate();
+    const sized = s.crop
+      ? img.resize(s.w, s.h, { fit: 'cover', position: 'centre' })
+      : img.resize(s.w, s.h, { fit: 'inside', withoutEnlargement: true });
+    await sized.webp({ quality: s.quality, effort: 5 }).toFile(join(dir, `${id}-${s.suffix}.webp`));
+  }
+}
+
+async function download(url) {
   const res = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(120000) });
-  if (!res.ok) throw new Error(`Download failed ${res.status} for ${file}`);
-  await writeFile(file, Buffer.from(await res.arrayBuffer()));
+  if (!res.ok) throw new Error(`Download failed ${res.status} for ${url}`);
+  return Buffer.from(await res.arrayBuffer());
+}
+
+// Makes any missing WebP files. A photo saved as JPEG before the switch is converted
+// from that file instead of being downloaded again.
+export async function ensureImages(p, dir = IMG, legacyDir = LEGACY) {
+  if (imageFiles(p.id).every(f => existsSync(join(dir, f)))) return false;
+  const legacy = join(legacyDir, `${p.id}.jpg`);
+  const source = existsSync(legacy) ? await readFile(legacy) : await download(`${p.src}=w2400-h2400`);
+  await makeImages(source, p.id, dir);
+  return true;
 }
 
 async function main() {
@@ -67,22 +98,18 @@ async function main() {
   // Safety net: if Google changes its page and we read nothing, keep the site as it is.
   if (items.length === 0 && previous.length > 0) throw new Error('Read 0 photos; leaving the site unchanged.');
 
-  await mkdir(SMALL, { recursive: true });
+  await mkdir(IMG, { recursive: true });
   let added = 0;
-  for (const p of items) {
-    const big = join(LARGE, `${p.id}.jpg`), sm = join(SMALL, `${p.id}.jpg`);
-    if (!existsSync(big)) { await download(`${p.src}=w2400-h2400`, big); added++; }
-    if (!existsSync(sm)) await download(`${p.src}=w1000-h1000`, sm);
-  }
+  for (const p of items) if (await ensureImages(p)) added++;
 
   // Mirror the album: photos removed from it leave the site too.
-  const keep = new Set(items.map(p => `${p.id}.jpg`));
+  const keep = new Set(items.flatMap(p => imageFiles(p.id)));
   let removed = 0;
-  for (const dir of [LARGE, SMALL]) {
-    for (const f of await readdir(dir)) {
-      if (f.endsWith('.jpg') && !keep.has(f)) { await unlink(join(dir, f)); if (dir === LARGE) removed++; }
-    }
+  for (const f of await readdir(IMG)) {
+    if (f.endsWith('.webp') && !keep.has(f)) { await unlink(join(IMG, f)); if (f.endsWith('-l.webp')) removed++; }
   }
+  // The old JPEGs are no longer used once every photo has its WebP files.
+  await rm(LEGACY, { recursive: true, force: true });
 
   const manifest = items
     .map(({ id, w, h, taken, bytes }) => ({ id, w, h, taken, bytes }))

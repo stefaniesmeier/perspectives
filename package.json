@@ -1,0 +1,10 @@
+{
+  "name": "perspectives",
+  "private": true,
+  "type": "module",
+  "description": "Photo site for steffi.ee, synced from a shared Google Photos album.",
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "sharp": "^0.34.0"
+  }
+}

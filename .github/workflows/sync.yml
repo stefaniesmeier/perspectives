@@ -28,6 +28,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+
+      - name: Install the image converter
+        run: npm ci --omit=dev --no-audit --no-fund
 
       - name: Pull new photos from the Google Photos album
         run: node scripts/sync.mjs
@@ -56,8 +60,11 @@ jobs:
         run: node scripts/likes.mjs
 
       # Give the page's own files a version tag so browsers fetch fresh copies after each change.
-      - name: Add version tags to style.css and app.js
-        run: sed -i "s/style.css\"/style.css?v=${GITHUB_SHA::7}\"/; s/app.js\"/app.js?v=${GITHUB_SHA::7}\"/" site/index.html
+      # The tag is the commit just saved, so it changes whenever new photos arrive.
+      - name: Add version tags to style.css, app.js and photos.json
+        run: |
+          v=$(git rev-parse --short HEAD)
+          sed -i "s/style.css\"/style.css?v=$v\"/; s/app.js\"/app.js?v=$v\"/; s/photos.json\"/photos.json?v=$v\"/" site/index.html
 
       - uses: actions/configure-pages@v5
         if: steps.save.outputs.changed == 'true' || steps.likes.outputs.changed == 'true' || github.event_name != 'schedule'
