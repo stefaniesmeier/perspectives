@@ -47,18 +47,26 @@ jobs:
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
 
+      # Snapshot every photo's like count into site/likes.json (published, not saved in the repository),
+      # so the page can show all hearts at once without asking the counter service for each one.
+      - name: Snapshot like counts
+        id: likes
+        continue-on-error: true
+        timeout-minutes: 20
+        run: node scripts/likes.mjs
+
       # Give the page's own files a version tag so browsers fetch fresh copies after each change.
       - name: Add version tags to style.css and app.js
         run: sed -i "s/style.css\"/style.css?v=${GITHUB_SHA::7}\"/; s/app.js\"/app.js?v=${GITHUB_SHA::7}\"/" site/index.html
 
       - uses: actions/configure-pages@v5
-        if: steps.save.outputs.changed == 'true' || github.event_name != 'schedule'
+        if: steps.save.outputs.changed == 'true' || steps.likes.outputs.changed == 'true' || github.event_name != 'schedule'
       - uses: actions/upload-pages-artifact@v3
-        if: steps.save.outputs.changed == 'true' || github.event_name != 'schedule'
+        if: steps.save.outputs.changed == 'true' || steps.likes.outputs.changed == 'true' || github.event_name != 'schedule'
         with:
           path: site
       - id: deploy
-        if: steps.save.outputs.changed == 'true' || github.event_name != 'schedule'
+        if: steps.save.outputs.changed == 'true' || steps.likes.outputs.changed == 'true' || github.event_name != 'schedule'
         continue-on-error: true
         uses: actions/deploy-pages@v4
       # GitHub sometimes can't find the just-uploaded site for a few seconds; wait and try once more.
