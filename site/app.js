@@ -18,12 +18,21 @@
   // photo has two counters: likes (key = photo id) and unlikes (key = "u-" + id);
   // the total shown is likes minus unlikes. Each visitor's own hearts are
   // remembered in their browser, so tapping again takes their like back.
+  //
+  // The service lets each visitor make only 30 requests every 10 seconds, and
+  // blocks them for a while after that. So the page never asks it for every photo:
+  // all counts arrive at once from likes.json, a snapshot the hourly sync writes,
+  // and the service is only asked, a few requests a second, about the photos on
+  // screen and about each tap.
   const LIKE_API = 'https://abacus.jasoncameron.dev';
   const LIKE_NS = 'steffi-ee-perspectives';
   const STORE = 'perspectives-liked';
-  let liked;
-  try { liked = new Set(JSON.parse(localStorage.getItem(STORE) || '[]')); } catch { liked = new Set(); }
-  const saveLiked = () => { try { localStorage.setItem(STORE, JSON.stringify([...liked])); } catch {} };
+  const COUNT_STORE = 'perspectives-counts'; // id -> [count, time seen], newer than the snapshot until it catches up
+  const store = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) || fallback; } catch { return fallback; } };
+  const keep = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} };
+  const liked = new Set(store(STORE, []));
+  const seenCounts = store(COUNT_STORE, {});
+  const saveLiked = () => keep(STORE, [...liked]);
   const counts = new Map();
   const hearts = new Map();
   const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.3-9.1C1.5 8.3 3.4 4.8 6.9 4.5c2.1-.2 3.9.9 5.1 2.7 1.2-1.8 3-2.9 5.1-2.7 3.5.3 5.4 3.8 4.2 6.9-1.8 4.5-9.3 9.1-9.3 9.1z"/></svg>';
@@ -39,6 +48,15 @@
   }
   const paintAll = id => (hearts.get(id) || []).forEach(b => paintHeart(b, id));
 
+  // A count this visitor saw live (or changed by tapping) is remembered, so a
+  // reload shows it until the hourly snapshot is newer.
+  const touched = new Map(); // id -> time of this visitor's last tap
+  function setCount(id, n, live) {
+    counts.set(id, n);
+    if (live) { seenCounts[id] = [n, Date.now()]; keep(COUNT_STORE, seenCounts); }
+    paintAll(id);
+  }
+
   function heartButton(id) {
     const btn = el('button', 'heart');
     btn.type = 'button';
@@ -51,44 +69,98 @@
     return btn;
   }
 
+  // All requests to the service go through one line, at most 20 every 10 seconds,
+  // so a visitor never reaches its limit. Taps go to the front of the line.
+  const WINDOW = 10000, PER_WINDOW = 20;
+  const sent = [];
+  const line = [];
+  let pausedUntil = 0, pumping = false;
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  function enqueue(job, urgent) { urgent ? line.unshift(job) : line.push(job); pump(); }
+  async function pump() {
+    if (pumping) return;
+    pumping = true;
+    while (line.length) {
+      const now = Date.now();
+      while (sent.length && now - sent[0] > WINDOW) sent.shift();
+      const delay = Math.max(pausedUntil - now, sent.length >= PER_WINDOW ? WINDOW - (now - sent[0]) + 50 : 0);
+      if (delay > 0) { await wait(delay); continue; }
+      const job = line.shift();
+      try { await job(); } catch {}
+    }
+    pumping = false;
+  }
+  // One request; on "too many requests" waits as the service asks and tries again.
+  async function call(path, tries = 3) {
+    for (;;) {
+      while (Date.now() < pausedUntil) await wait(pausedUntil - Date.now());
+      sent.push(Date.now());
+      const r = await fetch(`${LIKE_API}/${path}`, window.AbortSignal && AbortSignal.timeout ? { signal: AbortSignal.timeout(10000) } : {});
+      if (r.status === 429 && --tries > 0) {
+        const after = Number(r.headers.get('Retry-After'));
+        pausedUntil = Date.now() + (after > 0 ? (after < 100 ? after * 1000 : after) : WINDOW);
+        continue;
+      }
+      return r;
+    }
+  }
   const readCounter = async key => {
-    const r = await fetch(`${LIKE_API}/get/${LIKE_NS}/${key}`);
+    const r = await call(`get/${LIKE_NS}/${key}`);
     if (r.status === 404) return 0;
     if (!r.ok) throw new Error(r.status);
     return Number((await r.json()).value) || 0;
   };
-  const hitCounter = key => fetch(`${LIKE_API}/hit/${LIKE_NS}/${key}`).catch(() => {});
 
-  async function loadCount(id) {
-    if (counts.has(id)) return;
-    counts.set(id, undefined);
-    try {
-      const [up, down] = await Promise.all([readCounter(id), readCounter(`u-${id}`)]);
-      counts.set(id, Math.max(0, up - down));
-    } catch { counts.delete(id); }
-    paintAll(id);
+  const onScreen = new Set();
+  const asked = new Set();
+  function refreshCount(id) {
+    if (asked.has(id)) return;
+    asked.add(id);
+    enqueue(async () => {
+      // Skip photos scrolled past while waiting in line; they can ask again later.
+      if (!onScreen.has(id) && lbHeart?.id !== id) { asked.delete(id); return; }
+      const started = Date.now();
+      try {
+        const up = await readCounter(id);
+        const down = await readCounter(`u-${id}`);
+        // A tap during the request makes the answer out of date; keep the tap.
+        if ((touched.get(id) || 0) < started) setCount(id, Math.max(0, up - down), true);
+      } catch { asked.delete(id); }
+    });
   }
 
   function toggleLike(id, btn) {
     btn.classList.remove('pop'); void btn.offsetWidth; btn.classList.add('pop');
-    const n = counts.get(id);
-    if (liked.has(id)) {
-      liked.delete(id);
-      if (typeof n === 'number') counts.set(id, Math.max(0, n - 1));
-      hitCounter(`u-${id}`);
-    } else {
-      liked.add(id);
-      if (typeof n === 'number') counts.set(id, n + 1);
-      hitCounter(id);
-    }
+    const n = counts.get(id) || 0;
+    const undo = liked.has(id);
+    if (undo) liked.delete(id); else liked.add(id);
+    touched.set(id, Date.now());
     saveLiked();
-    paintAll(id);
+    setCount(id, Math.max(0, n + (undo ? -1 : 1)), true);
+    enqueue(() => call(`hit/${LIKE_NS}/${undo ? 'u-' : ''}${id}`, 5), true);
   }
+
+  // The hourly snapshot: every count at once, from the site's own files.
+  function applySnapshot(snap) {
+    const at = Number(snap && snap.at) || 0;
+    const all = (snap && snap.counts) || {};
+    photos.forEach(({ id }) => {
+      if (counts.has(id) && touched.has(id)) return;
+      const mine = seenCounts[id];
+      const n = mine && mine[1] > at ? mine[0] : Number(all[id]) || 0;
+      if (snap || mine) setCount(id, n, false);
+    });
+    // Forget remembered counts the snapshot has caught up with.
+    Object.keys(seenCounts).forEach(id => { if (seenCounts[id][1] <= at) delete seenCounts[id]; });
+    keep(COUNT_STORE, seenCounts);
+  }
+  const snapshot = fetch('likes.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).catch(() => null);
 
   const seen = 'IntersectionObserver' in window
     ? new IntersectionObserver(entries => entries.forEach(en => {
-        if (en.isIntersecting) { seen.unobserve(en.target); loadCount(en.target.dataset.id); }
-      }), { rootMargin: '300px' })
+        const id = en.target.dataset.id;
+        if (en.isIntersecting) { onScreen.add(id); refreshCount(id); } else onScreen.delete(id);
+      }))
     : null;
 
   let photos = [];
@@ -117,7 +189,7 @@
       label.append(el('b', 'no', `No. ${total - i}`), el('span', 'date', fmtDate(p.taken)), heartButton(p.id));
       fig.append(btn, label);
       fig.dataset.id = p.id;
-      if (seen) seen.observe(fig); else loadCount(p.id);
+      if (seen) seen.observe(fig);
       return fig;
     });
     gallery.replaceChildren(...works);
@@ -135,7 +207,7 @@
     if (lbHeart) hearts.get(lbHeart.id)?.delete(lbHeart.btn);
     lbHeart = { id: p.id, btn: heartButton(p.id) };
     lbInfo.append(lbHeart.btn);
-    loadCount(p.id);
+    refreshCount(p.id);
     // Warm the neighbours so arrows feel instant.
     [current + 1, current - 1].forEach(j => { const n = photos[(j + photos.length) % photos.length]; new Image().src = url(n, 'lg'); });
   }
@@ -178,5 +250,7 @@
     : fetch('photos.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : []));
   load
     .then(list => { photos = Array.isArray(list) ? list.filter(p => p && p.id && p.w > 0 && p.h > 0) : []; render(); })
-    .catch(() => { photos = []; render(); });
+    .catch(() => { photos = []; render(); })
+    .then(() => snapshot)
+    .then(applySnapshot);
 }

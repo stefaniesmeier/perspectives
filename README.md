@@ -16,6 +16,13 @@ albums the app itself created, so an album made in the Photos app can't be read 
 The script reads the album's public share page instead. If Google changes that page,
 the sync stops adding photos (the site stays as it is) and GitHub emails you that the run failed.
 
+## Likes
+
+Each photo has a heart. Counts are kept by the free counter service abacus.jasoncameron.dev,
+which allows each visitor only 30 requests every 10 seconds. So the hourly run also writes
+`site/likes.json` (`scripts/likes.mjs`), a snapshot of every count that the page shows at once,
+and the page asks the service, a few requests a second, only about photos on screen and about taps.
+
 ## Adding photos
 
 Add them to the "Perspective" album in Google Photos. They appear on the site within about an hour.
