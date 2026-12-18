@@ -7,7 +7,11 @@
   document.getElementById('year').textContent = new Date().getFullYear();
 
   // window.PHOTO_URL lets a preview point at other image hosts; the live site uses its own files.
-  const url = window.PHOTO_URL || ((p, size) => size === 'sm' ? `photos/sm/${p.id}.jpg` : `photos/${p.id}.jpg`);
+  // Sizes: 's' (480x600) and 'm' (800x1000) grid thumbnails, cropped to the grid's 4:5 frame,
+  // and 'l' (up to 2000 px) for full screen.
+  const url = window.PHOTO_URL || ((p, size) => `img/${p.id}-${size}.webp`);
+  // How wide a grid tile is drawn, so the browser can pick the thumbnail that is just big enough.
+  const TILE_SIZES = '(max-width: 480px) 50vw, (max-width: 1320px) 33vw, 440px';
   const dateFmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
   const fmtDate = ms => (ms ? dateFmt.format(new Date(ms)) : '');
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -178,8 +182,10 @@
       const img = el('img');
       img.alt = '';
       img.loading = i < 6 ? 'eager' : 'lazy';
+      if (i < 3) img.fetchPriority = 'high';
       img.decoding = 'async';
-      img.src = url(p, 'sm');
+      if (!window.PHOTO_URL) { img.sizes = TILE_SIZES; img.srcset = `${url(p, 's')} 480w, ${url(p, 'm')} 800w`; }
+      img.src = url(p, 'm');
       const show = () => img.classList.add('in');
       if (img.complete) show(); else img.addEventListener('load', show, { once: true });
       btn.append(img);
@@ -200,7 +206,7 @@
   function show(i) {
     current = (i + photos.length) % photos.length;
     const p = photos[current];
-    lbImg.src = url(p, 'lg');
+    lbImg.src = url(p, 'l');
     const parts = [fmtDate(p.taken)].filter(Boolean);
     lbInfo.replaceChildren(el('b', null, `No. ${photos.length - current}`));
     parts.forEach(t => { lbInfo.append(' · '); lbInfo.append(el('span', null, t)); });
@@ -209,7 +215,7 @@
     lbInfo.append(lbHeart.btn);
     refreshCount(p.id);
     // Warm the neighbours so arrows feel instant.
-    [current + 1, current - 1].forEach(j => { const n = photos[(j + photos.length) % photos.length]; new Image().src = url(n, 'lg'); });
+    [current + 1, current - 1].forEach(j => { const n = photos[(j + photos.length) % photos.length]; new Image().src = url(n, 'l'); });
   }
   let opener = null;
   function open(i) {
@@ -247,7 +253,8 @@
 
   const load = window.PHOTOS
     ? Promise.resolve(window.PHOTOS)
-    : fetch('photos.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : []));
+    // The page starts this download early (the preload link in index.html); this picks it up.
+    : fetch(document.getElementById('photo-list').href).then(r => (r.ok ? r.json() : []));
   load
     .then(list => { photos = Array.isArray(list) ? list.filter(p => p && p.id && p.w > 0 && p.h > 0) : []; render(); })
     .catch(() => { photos = []; render(); })

@@ -6,8 +6,10 @@ Google Photos album and adds new photos (and removes ones taken out of the album
 ## How it works
 
 - `site/` is the website itself: `index.html`, `style.css`, `app.js`, and the photos.
-- `scripts/sync.mjs` reads the public album link, downloads any new photo
-  (a large version for full screen, a smaller one for the grid) and updates `site/photos.json`.
+- `scripts/sync.mjs` reads the public album link, downloads any new photo and saves it in
+  `site/img/` as WebP in three sizes: two grid thumbnails cropped to 4:5 (480 and 800 px wide;
+  each browser picks the one its screen needs) and a 2000 px version for full screen.
+  It also updates `site/photos.json`. It uses the image library sharp (`npm ci` installs it).
 - `.github/workflows/sync.yml` runs that script every hour on GitHub, saves the new photos
   and publishes the site with GitHub Pages.
 
@@ -22,6 +24,12 @@ Each photo has a heart. Counts are kept by the free counter service abacus.jason
 which allows each visitor only 30 requests every 10 seconds. So the hourly run also writes
 `site/likes.json` (`scripts/likes.mjs`), a snapshot of every count that the page shows at once,
 and the page asks the service, a few requests a second, only about photos on screen and about taps.
+
+## Speed and space
+
+Each photo takes about 0.5 MB on the site. GitHub Pages allows a site of up to 1 GB, so there
+is room for roughly 2,000 photos. Past about 1,000 photos it is worth showing the grid in batches
+and moving the image files to dedicated image storage.
 
 ## Adding photos
 
